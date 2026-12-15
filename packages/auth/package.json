@@ -90,7 +90,7 @@
     "@simplewebauthn/server": "^13.3.3",
     "apple-signin-auth": "^2.1.0",
     "bcryptjs": "^2.4.3",
-    "google-auth-library": "^10.9.1",
+    "google-auth-library": "^11.4.0",
     "jsonwebtoken": "^9.0.3",
     "totp-generator": "^2.0.1"
   },
