@@ -62,7 +62,7 @@
         "@types/node": "^25.9.13",
         "jest": "^30.5.2",
         "ts-jest": "^29.4.15",
-        "typescript": "^5.9.3"
+        "typescript": "^7.0.2"
     },
     "jest": {
         "preset": "ts-jest",
