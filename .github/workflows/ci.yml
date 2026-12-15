@@ -26,6 +26,11 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # Any advisory fails the build, dev tooling included. Overrides and their
+      # reasons are in .specs/audit.md.
+      - name: Audit dependencies
+        run: pnpm audit
+
       - name: Build all packages
         run: pnpm build
 
