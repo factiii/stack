@@ -6,7 +6,7 @@ This file describes the current state only: delete a row when its override goes.
 
 **An override is the last resort.** Bump the parent first. Most findings are a direct dependency that is behind, and raising it retires the override.
 
-Last pass: **2026-12-12**. Findings: 47 → 9 (all moderate, all dev-only, parked below). `pnpm audit --prod`: clean.
+Last pass: **2026-12-15**. Findings: 9 → **0**. `pnpm audit --prod`: clean. eslint 10 and two jest-only overrides cleared the parked findings; tsup 9 retired the esbuild override. CI fails on any finding, and Dependabot opens weekly update PRs.
 
 ## Process
 
@@ -34,8 +34,9 @@ Full pass:
 
 | Package | Floor | Source chain | Why it can't float | Exposure | Remove when |
 |---|---|---|---|---|---|
+| `glob@<14.0.6` | `^14.0.6` | stack (dev) → `jest` → `@jest/reporters`, `jest-runtime`, `jest-config`, and `babel-plugin-istanbul` → `test-exclude` → glob | jest 30.5 declares `glob ^13`, and `test-exclude@7.0.2` (via `babel-plugin-istanbul@8`) declares `^10`. Below `14.0.6`: absolute `ignore` patterns bypassed (GHSA-c6wh-w8c3-cv3g), `ignore` without the brace-expansion limit (GHSA-qxr8-q827-836c), AbortSignal bypass (GHSA-3g3m-2fjr-6pw4), all moderate. **A major past jest's range.** It's safe because jest calls only `glob`/`globSync` with the same options, which 14 keeps; all 151 stack tests are found and pass, and `jest --coverage` (reporters, istanbul, test-exclude) runs. A range override rather than one per parent, because four jest packages pull it. glob 7, 10 and 13 are otherwise gone from the tree. | Dev: test runner over our own files | jest declares `glob >=14.0.6` |
+| `test-exclude>minimatch` | `^11.0.8` | stack (dev) → jest → `babel-plugin-istanbul` → `test-exclude` → minimatch | `test-exclude@7.0.2` declares `^10.2.2`. Below `11.0.8`: ReDoS through glob parts (GHSA-g3hv-75wg-m249) and `escape()` mismatches (GHSA-c859-jr93-m5j4), moderate. Major past its range; it only matches coverage include/exclude patterns, and `jest --coverage` runs. | Dev: coverage only | test-exclude declares `minimatch >=11.0.8` |
 | `@prisma/config>effect` | `^3.22.4` | auth (dev) → `prisma` → `@prisma/config` → effect | `@prisma/config@7.10.1` pins `effect` **exactly** at `3.20.0`. `<=3.22.0` has a ReDoS in `Schema.TemplateLiteral` (GHSA-7589-6fvf-x4pw, high). Same major. The factiii app carries the same override. | Dev: the Prisma CLI reads only our schema files | A Prisma release pins `effect >=3.22.1` |
-| `esbuild` | `>=0.28.1` | auth (dev) → `tsup` → esbuild (also vite, tsx) | `tsup@8.5.1` declares `^0.27.0`, and `>=0.27.3 <0.28.1` lets the dev server read arbitrary files on Windows (GHSA-g7r4-m6w7-qqqr, low). **Forced past tsup's range** (0.x minors are majors). It's safe because tsup only calls `build()`; `pnpm build` and both test suites pass on 0.28, as they have since the 2026-09 pass. | Dev/build | tsup declares `^0.28` |
 
 ## Direct dependency floors
 
@@ -44,6 +45,8 @@ Ranges raised instead of overriding. A downgrade below the floor reopens the adv
 | Package | Floor | Where | Why | Retires |
 |---|---|---|---|---|
 | `prisma`, `@prisma/client`, `@prisma/adapter-pg` | `7.10.1` | auth (dev) | Older releases pin vulnerable `deepmerge-ts` and `mysql2` exactly. | `deepmerge-ts`, `mysql2` overrides |
+| `tsup` | `^9.0.0` | auth (dev) | tsup 8 declared `esbuild ^0.27`, whose `>=0.27.3 <0.28.1` lets the dev server read arbitrary files on Windows (GHSA-g7r4-m6w7-qqqr). tsup 9 declares `^0.28.2`. Its output is the same as 8's (same exports in every entry, `index.mjs` byte for byte). It needs Node `^22.18` to build, which CI and release have; consumers' `engines` are unaffected. | `esbuild` override |
+| `eslint` | `^10.17.0` | auth (dev) | eslint 8 is end-of-life and pulled `glob` 7 through `file-entry-cache` → `flat-cache` → `rimraf`. auth's `eslint.config.js` was already a flat config, so 10 needed no config change; a rule violation still fails lint. | parked `glob` 7 |
 | `zod` | `^4.6.7` | auth (dev) | Memory exhaustion validating oversized constrained input (`<4.6.6`, high). The **peer** range stays `>=4.3.6 <5`, because consumers bring their own zod (see *Consumer notes*). | |
 | `vite` | `^7.3.8` | auth (dev, e2e) | Dev-server file-access advisories (`<=7.3.6`). | |
 | `vitest` | `^4.1.12` | auth (dev) | `@vitest/mocker` code injection through unauthenticated manual-mock registration, and a Windows path traversal. | |
@@ -61,10 +64,7 @@ Fixes that landed within a range, with **no override behind them**. An unfrozen 
 
 ## Parked
 
-| Package | Severity | Path | Why parked |
-|---|---|---|---|
-| `glob` 10 / 13, `minimatch` 9 / 10 | moderate ×8 | stack (dev) → `jest` → `@jest/core` → `@jest/reporters` / `babel-plugin-istanbul` → `test-exclude` → glob → minimatch | Fixes exist only in `glob >=14.0.6` and `minimatch >=11.0.8`, majors that jest's packages don't declare. Test runner only, over our own files. Re-check when jest moves. |
-| `glob` 7 | moderate | auth (dev) → `eslint@8` → `file-entry-cache` → `flat-cache` → `rimraf` → glob | eslint 8 is end-of-life. The fix is eslint 9+ with flat config, a separate change. Lint only. |
+None. Park a finding here only when no fix exists without a breaking change, with its path and why it can wait.
 
 ## Consumer notes
 
@@ -82,12 +82,13 @@ The security properties of `@factiii/auth`. Changes to any of these need a revie
 - **Secret comparisons** (OTPs, codes, signed cookies) use `crypto.timingSafeEqual`, never `===`.
 - **Passwords**: bcryptjs, 10 rounds by default (`src/utilities/password.ts`). Don't lower it.
 - **TOTP**: SHA1, 6 digits, 30 s, ±1 step. New secrets are 160 bits (32 Base32 characters). Older 80-bit (16-character) secrets must keep verifying, because users' authenticator apps hold them. The otpauth URL sets no `algorithm`/`digits`/`period`, so apps use those defaults. `tests/totpCompat.test.ts` (PR #50) holds this against an independent RFC 6238 implementation. Any change to `src/utilities/totp.ts` or to `totp-generator` must keep it passing.
-- **2FA recovery**: the emailed 2FA reset stays (Jon's call: don't lock people out). `twoFaReset` needs the password and sends a 6-digit code to the account's email, valid for `tokenSettings.otpValidityMs` (15 min). Since 1.0.2, both steps refuse an account whose email isn't confirmed when `features.emailVerification` is on (a password reset confirms it). The package doesn't limit attempts at `twoFaResetVerify`, so **the app must rate-limit it** (see *Open findings*). Don't add a path that skips the password or the email.
+- **2FA recovery**: the emailed 2FA reset stays (Jon's call: don't lock people out). `twoFaReset` needs the password and sends a 6-digit code to the account's email, valid for `tokenSettings.otpValidityMs` (15 min). Since 1.0.2, both steps refuse an account whose email isn't confirmed when `features.emailVerification` is on (a password reset confirms it). `twoFaResetVerify` allows 5 tries per username per 15 minutes (since 1.1.0). Don't add a path that skips the password or the email.
 - **Password reset**: a used link confirms the email, because the link only goes to that inbox. Reset tokens are single-use and expire (`tokenSettings.passwordResetExpiryMs`), and every session is revoked on reset. An app that changes a user's email must call `passwordReset.deleteAllByUserId`, or an old link could confirm the new address.
 - **Cookies**: the auth cookie is `HttpOnly` with explicit `SameSite`. The client cookie is not HttpOnly and holds no secret, only HMAC-signed metadata. Apps must set `cookieSettings.domain`.
-- **Answers that leak accounts**: password reset and email sign-in give one answer for every address (PR #48). Login says `Invalid credentials.` for an unknown user or a wrong password, but not for deactivated, banned or passwordless accounts, and `twoFaResetVerify` doesn't either (see *Open findings*). Any new unauthenticated procedure must give one answer.
+- **Answers that leak accounts**: password reset and email sign-in give one answer for every address (PR #48). Since 1.1.0, `login` and `twoFaReset` check the password before anything else and answer `FORBIDDEN "Invalid credentials."` for a missing account, a wrong password and an account that signs in another way, with a bcrypt compare on every path (`comparePasswordOrDummy`) so the timing matches. "Banned" and "deactivated" come only after the right password. `twoFaResetVerify` answers an unknown username and a wrong code alike. `tests/loginEnumeration.test.ts` and `tests/twoFaReset.test.ts` hold this. Any new unauthenticated procedure must give one answer.
+- **Code guessing**: every code an unauthenticated caller can try is capped. Email sign-in has its own limits; the login 2FA step allows 10 codes per account per 15 minutes on every path, password login included (`twoFa/deviceStep.ts`); the 2FA reset code allows 5. They count through `emailLogin.rateLimit` when the app gives one; otherwise in the server process (`utilities/memoryRateLimit.ts`), which caps each process separately. An app running several processes should pass its shared limiter. Any new code check needs a cap.
 - **@factiii/stack runtime**: it runs on dev machines and servers with AWS, SSH and vault credentials. Check that its `dependencies` stay minimal and `pnpm audit --prod` stays clean. Secrets are only ever read from Ansible Vault or `~/.ssh/{stage}_deploy_key`, never logged.
-- **No automatic watch.** This repo has no Dependabot config and CI runs no `pnpm audit`, so nothing alerts between manual passes (see *Open findings*).
+- **Automatic watch.** CI runs `pnpm audit` on every PR, and any finding fails it. `.github/dependabot.yml` opens weekly PRs for npm and GitHub Actions. A Dependabot PR to a dependency the packages ship needs a changeset before it releases anything.
 
 ## Open findings
 
@@ -95,7 +96,5 @@ Found in an audit and not fixed yet. Each needs a decision and its own PR. Delet
 
 | Found | Where | Finding | Suggested fix |
 |---|---|---|---|
-| 2026-12-12 | `src/procedures/twoFa/shared.ts` `twoFaResetVerify` | No attempt limit on the 6-digit reset code. During its 15 minutes, only the app's rate limiter stops guessing, and the attacker already needs the password to trigger it. | Cap attempts per code (for example, delete the OTP after 5 wrong guesses), or document the rate limit apps must apply. |
-| 2026-12-12 | same | Unknown username answers `NOT_FOUND "User not found"`, and a wrong code answers `FORBIDDEN "Invalid or expired OTP"`, so the reply shows which usernames exist. | Give one answer for both. |
-| 2026-12-12 | `src/procedures/base.ts` `login` | Before the password check, login answers "deactivated", "banned" or "This account uses Google sign-in". So without a password, anyone can learn that an account exists, its status, and its provider. The provider hint may be deliberate UX. | Decide: move the status checks after `comparePassword`, and keep or drop the provider hint knowingly. |
-| 2026-12-12 | repo | No Dependabot and no `pnpm audit` in CI. | `.github/dependabot.yml`, or `pnpm audit --prod` in `ci.yml`. |
+| 2026-12-15 | repo settings | Dependabot **security alerts** and security updates are off, and so is secret scanning (`gh api repos/factiii/stack` → `security_and_analysis`). The weekly version PRs work without them, but an advisory against a version we hold raises nothing until the next PR's CI. | Turn on Dependabot alerts and security updates, and secret scanning with push protection, in the repo's Settings → Code security. |
+| 2026-12-15 | `src/procedures/twoFa/deviceStep.ts`, `twoFa/shared.ts` | The in-process fallback limiter counts per process. factiii runs an API process with a standby, so without a shared limiter the effective cap is per process. factiii is covered wherever email sign-in is on (production sets `EMAIL_LOGIN_PEPPER`): it passes its Redis limiter as `emailLogin.rateLimit`. A factiii environment without the pepper falls back to the per-process count. | None needed for factiii. Other apps: configure `emailLogin.rateLimit`, or add a top-level `rateLimit` option if an app without email sign-in needs a shared one. |
