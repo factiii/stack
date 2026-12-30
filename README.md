@@ -9,8 +9,8 @@ Infrastructure management CLI for deploying full-stack applications with plugin-
 > is now handled by self-maintained scripts and AI agent skills in the consuming
 > repos, which proved simpler and more adaptable than a plugin framework.
 >
-> `@factiii/auth` (`packages/auth/`) is still maintained — see
-> [packages/auth/README.md](packages/auth/README.md).
+> `@factiii/auth` is still maintained. It moved to its own repository:
+> [factiii/auth](https://github.com/factiii/auth).
 
 ## Quick Start
 

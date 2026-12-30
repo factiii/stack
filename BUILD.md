@@ -2,7 +2,6 @@
 
 Monorepo containing two npm packages:
 - `@factiii/stack` — Infrastructure CLI (root)
-- `@factiii/auth` — Authentication library (`packages/auth/`)
 
 ## Prerequisites
 
@@ -91,7 +90,7 @@ pnpm changeset --empty
    release workflow by its OIDC identity, so nothing expires and nothing has
    to be rotated. A package missing this cannot publish.
    - Generate at npmjs.com > Access Tokens > Granular Access Token
-   - Needs publish permission for `@factiii/stack` and `@factiii/auth`
+   - Needs publish permission for `@factiii/stack`
 2. Enable branch protection on `main` requiring the CI check to pass
 
 ## Local Testing
