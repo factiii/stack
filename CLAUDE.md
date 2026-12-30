@@ -18,7 +18,6 @@
 │   │   ├── test/
 │   │   ├── ansible/
 │   │   └── package.json
-│   └── auth/               # @factiii/auth — JWT, OAuth, 2FA, sessions
 │       ├── src/
 │       ├── bin/
 │       ├── tests/
@@ -30,7 +29,7 @@
 
 **Build:** `pnpm build` (from root builds both; auth first since stack depends on it)
 **Test:** `pnpm test` (from root runs both test suites)
-**Filter:** `pnpm --filter @factiii/stack <cmd>` or `pnpm --filter @factiii/auth <cmd>`
+**Filter:** `pnpm --filter @factiii/stack <cmd>`. `@factiii/auth` moved to github.com/factiii/auth.
 
 ## Standards (from packages/stack/STANDARDS.md)
 1. **Thin workflows** - Only: trigger + secrets + SSH + CLI. No setup/clone/install/build/bash>5 lines. Exception: Node.js bootstrap.
